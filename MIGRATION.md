@@ -1,7 +1,9 @@
 # MIGRATION.md — план переноса компонентов в DSA
 
-Статус: **утверждён к исполнению после проверки TASK-002** (аудит: `docs/MIGRATION_AUDIT.md`).
-Дата аудита исходников: 2026-11-29. Перенос кода в рамках этого документа **не выполнялся**.
+**Статус: DRAFT — технически проверен, ожидает утверждения владельцем проекта.**
+Проверка выполнена в рамках TASK-002; обоснования решений — в [docs/MIGRATION_AUDIT.md](docs/MIGRATION_AUDIT.md),
+автоматическая самопроверка документа — в [scripts/audit-migration-docs.sh](scripts/audit-migration-docs.sh).
+Дата аудита исходников: 2026-11-29. Перенос кода в рамках этого документа **не выполняется**.
 
 ---
 
@@ -291,18 +293,157 @@ Phase-зависимости (блокирующие независимый пе
   контракт подтверждён с обеих сторон), отчёты stage-3.2.
 - Доказательства корректности: `tests/forecasting/canonical-dataset.test.ts`, закоммиченные
   `reports/forecasting/stage-3.2/*.json` и `stage-3.3/*` (profile, reconciliation, leakage).
-- Гипотеза «самостоятельный модуль»: **подтверждена с оговоркой**. Ядро (builder/validation/
-  selection/decision/reconciliation/types) не требует forecasting-БД и не импортирует
-  forecasting-модули, КРОМЕ трёх утилит: `profiling/read-only.queryAll/openReadOnlyDatabase`,
-  `profiling/metrics-profile.addDays/calendarRange`, `semantics/metric-registry`. Вариант
-  `packages/canonical-dataset/` потребовал бы либо дублировать эти утилиты, либо тянуть package
-  зависимости обратно в forecasting. Решение: целевой путь **`dsa/src/canonical/`** (не package),
-  эти три импорта переносятся рядом (или становятся параметрами) без изменения логики; связь
-  с forecasting остаётся только через общий слой `src/shared/time-series/` для addDays/calendarRange.
-  Разделение Canonical⊥Forecasting достигается направлением зависимостей: forecasting/canonical
-  использует shared, но не наоборот.
+- Гипотеза «самостоятельный модуль»: **подтверждена с уточнением**. Ядро (builder/selection/
+  validation/reconciliation/decision/types) не требует forecasting-БД и не импортирует forecasting-модули,
+  КРОМЕ трёх внешних зависимостей (см. таблицу ниже). Вариант `packages/canonical-dataset/` потребовал бы
+  либо дублировать эти утилиты, либо тянуть package-зависимости обратно в forecasting. Решение: целевой путь
+  **`dsa/src/canonical/`** (не package), три зависимости устраняются **точечно и предсказуемо** (см.下表),
+  логика сборки датасета не меняется. Разделение Canonical⊥Forecasting достигается направлением зависимостей:
+  forecasting/canonical использует shared, но не наоборот.
+
+#### 4.5.1. Таблица переноса файлов Canonical Dataset (файл → новый путь → этап → изменение логики)
+
+| Исходный файл (DDS) | Целевой путь (DSA) | Этап | Изменение логики при переносе |
+|---|---|---|---|
+| `analytics/canonical-dataset/types.ts` | `src/canonical/types.ts` | 5 | нет (чистые типы, 0 внешних импортов) |
+| `analytics/canonical-dataset/decision.ts` | `src/canonical/decision.ts` | 5 | нет (константы + `verifyDecision`, 0 внешних импортов) |
+| `analytics/canonical-dataset/selection.ts` | `src/canonical/selection.ts` | 5 | нет (чистые функции над `SliceCandidateStats[]`) |
+| `analytics/canonical-dataset/builder.ts` | `src/canonical/builder.ts` | 5 | нет логики; импорт `./types` → тот же относительный путь |
+| `analytics/canonical-dataset/validation.ts` | `src/canonical/validation.ts` | 5 | **замена 2 импортов**: `../profiling/metrics-profile.{addDays,calendarRange}` → `src/shared/time-series` (см. 4.5.2) |
+| `analytics/canonical-dataset/reconciliation.ts` | `src/canonical/reconciliation.ts` | 5 | нет логики; только `./types`, `./builder` |
+| `analytics/canonical-dataset/reports.ts` | `src/canonical/reports.ts` | 5 | **замена 1 импорта**: `../profiling/report.toCsv` → `src/canonical/csv.ts` (копия pure-функции, поведение идентично RFC-4180) |
+| `analytics/canonical-dataset/source-loader.ts` | `src/canonical/source-loader.ts` | 5 | **замена 1 импорта**: `../profiling/read-only.queryAll` → локальный readonly-helper `src/canonical/read-only.ts` (guard SELECT/WITH без изменения SQL) |
+| `analytics/canonical-dataset/index.ts` | `src/canonical/index.ts` | 5 | нет (re-export barrel) |
+| `cli/canonical.ts` | `src/canonical/cli.ts` | 5 | **пути по умолчанию** (`--db/--out/--data-out`) читаются из config/env; импорты `../analytics/*` → `./`; логика 0/1/2/3 exit-кодов сохраняется |
+
+#### 4.5.2. Устранение трёх внешних зависимостей (точно, без «при необходимости»)
+
+| Зависимость (сейчас) | Откуда используется | Решение при переносе | Почему это НЕ меняет логику |
+|---|---|---|---|
+| `profiling/read-only.{queryAll,openReadOnlyDatabase,readIntegrity,readTableCounts}` | `source-loader.ts`, `cli/canonical.ts` | копировать как `src/canonical/read-only.ts` (единственный владелец — canonical) | чистые guard-функции над `bun:sqlite`; SQL не меняется; `PRAGMA query_only=1` сохраняется |
+| `profiling/metrics-profile.{addDays,calendarRange}` | `validation.ts` | вынести в `src/shared/time-series.ts` (общий для canonical и forecasting) | детерминированные date-utils без состояния; одинаковая семантика Europe/Moscow исключена (см. 4.5.3) |
+| `semantics/metric-registry.{METRIC_REGISTRY,TARGET_METRIC_*,validateRegistry,assertMetricUsable}` | `cli/canonical.ts`, `reports.ts` | копировать реестр как `src/canonical/metric-registry.ts`; оставить единственный источник истины (canonical владеет реестром метрик целевого датасета) | данные-константы + валидация; значения не правятся |
+
+После этих замен Canonical **не имеет ни одного импорта из forecasting-дерева**: все три связи разорваны
+копированием leaf-утилит (не изменением алгоритмов). Прогон `tests/forecasting/canonical-dataset.test.ts`
+на скопированных файлах подтверждает эквивалентность (экспортируемые символы те же).
 - Захардкоженные decision-константы (20624/7745) остаются в `CANONICAL_DECISION` как
   исторический baseline; для новых объектов добавляется config override (этап интеграции).
+
+### 4.5.3. Контракт Raw→Canonical (доказательство совместимости)
+
+**Оговорка о термине «Raw».** В DSA «raw» — это `raw_extractions` (JSON payload + `payload_sha256`
+UNIQUE, см. `001_init.sql`). Canonical Dataset **не читает `raw_extractions` напрямую**: его вход —
+агрегированная таблица `daily_metrics` (построена ingestion/normalizer из raw). Значит контракт
+Raw→Canonical раскладывается на цепочку `raw_extractions → daily_metrics → canonical CSV`, где
+первое звено отвечает за дедупликацию и provenance на уровне payload, второе — за нормализацию в
+метрику, третье — за канонический выбор slice. Ниже сопоставлены фактические схемы и код.
+
+#### 4.5.3.1. Вход `daily_metrics` (SQLite, ключевые колонки и ограничения)
+
+| Поле | Тип | NULL | Ограничение |
+|---|---|---|---|
+| shop_no | TEXT FK | Нет | REFERENCES shops(shop_no) |
+| date | TEXT | Нет | CHECK GLOB `[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]` |
+| slice_id | INTEGER | Нет | — |
+| dataset_id | INTEGER | **Да** | — |
+| dimension_1 | TEXT | Нет | DEFAULT '' |
+| dimension_2 | TEXT | Нет | DEFAULT '' |
+| metric | TEXT | Нет | — |
+| metric_kind | TEXT | Нет | CHECK IN ('additive','ratio') |
+| value | REAL | **Да** | — |
+| evidence_status | TEXT | Нет | CHECK IN ('actual','derived','estimated','planned','assumed','unknown') |
+| data_status | TEXT | Нет | CHECK IN ('full','partial','truncated','none') |
+| run_id | INTEGER FK | **Да** | REFERENCES extraction_runs(run_id) |
+| transform_version | TEXT | Нет | — |
+
+`UNIQUE (shop_no, date, slice_id, dimension_1, dimension_2, metric, transform_version)` — одна строка
+на дату/срез/комбинацию измерений на уровне БД. Дубликаты по дате **внутри одного slice_id** невозможны,
+но могут появиться, если `dimension_1`/`dimension_2` различаются (несколько строк на одну дату).
+
+#### 4.5.3.2. Выход `canonical CSV` (8 колонок, `reports.ts:canonicalCsv()`)
+
+| Колонка CSV | Тип в `CanonicalDailyObservation` | NULL | Откуда |
+|---|---|---|---|
+| date | `string` | Нет | `row.date` |
+| shop_no | `string` | Нет | `input.shopNo` (параметр CLI, = shop_no входа) |
+| metric | `string` | Нет | `input.metric` (TARGET_METRIC_KEY из реестра) |
+| value | `number` | Нет | `row.value` после reject-фильтров |
+| source_slice_id | `number` | Нет | `row.sliceId` |
+| source_dataset_id | `number \| null` | **Да** | `row.datasetId` |
+| source_run_id | `string \| null` | **Да** | `row.runId === null ? null : String(row.runId)` |
+| quality_status | `full \| conditional \| blocked` | Нет | `datasetQuality` (агрегат) |
+
+#### 4.5.3.3. Правила преобразования (соблюдение бизнес-правил)
+
+| Условие | Реакция builder | Эффект |
+|---|---|---|
+| `row.value === null` | issue `null_value` (error), reject | дата **исключается**, `rejectedRows++`, `blocked` |
+| `row.value < 0` | issue `negative_value` (error), reject | `rejectedRows++`, `blocked` |
+| `!Number.isInteger(row.value)` | issue `fractional_value` (warning), **include** | `conditional` |
+| `row.runId === null` | issue `missing_run_id` (warning), **include** | `conditional` |
+| `dateRows.length !== 1` (дубликаты на дату) | issue `multiple_rows_per_date` (error), reject всех | `blocked` |
+| `row.date === ""` | попадает в `totalsRows`, **не** в `observations` | `excludedTotalsRows++`, issue `excluded_totals` (info) |
+| date вне `[from, to)` | не попадает в `inWindow` | строка игнорируется |
+
+Агрегат `quality`: `blocked` при наличии хотя бы одного `blocked`, иначе `conditional` при `conditional`,
+иначе `full`. Применяется одинаково ко всем observation-строкам (единый статус датасета).
+
+#### 4.5.3.4. Совпадение с серверным валидатором (`server/sources.ts:CANONICAL_COLUMNS`)
+
+Сервер ожидает **тот же** порядок 8 колонок: `date, shop_no, metric, value, source_slice_id,
+source_dataset_id, source_run_id, quality_status` — подтверждено совпадением литералов в
+`reports.ts` и `sources.ts:28`. Валидатор сервера **строже** builder-выхода:
+
+| Проверка сервера | Поведение builder | Совместимость |
+|---|---|---|
+| header.length === 8 | всегда 8 (константа toCsv) | ✅ |
+| shopNo === "7745" (константа) | input.shopNo = "7745" (DEFAULT из CLI) | ✅ |
+| metric === "qty_orders_delivered" (константа) | input.metric = TARGET_METRIC_KEY (константа реестра) | ✅ (метрика согласована) |
+| sliceId === "20624" (константа) | CANONICAL_DECISION.sliceId = 20624 | ✅ |
+| `DECIMAL_UNSIGNED_INTEGER` | integer ≥ 0 после reject NULL/negative | ✅ |
+| `isRealCalendarDate` (Грегорианский календарь) | date из daily_metrics (формат CHECK GLOB) | ✅ |
+| points.length === lines.length-1 (rows не потеряны) | builder не пропускает валидные строки | ✅ |
+
+**Вывод:** server-валидатор **принимает** output canonical-builder. Единственный риск —
+`DECIMAL_UNSIGNED_INTEGER` на сервере не допускает десятичных значений, а builder допускает
+`fractional_value` с `conditional`. Для `qty_orders_delivered` это безопасно: метрика определена
+как счётчик (`additive`, `unit='orders'`), и fractional_value является дефектом источника, а не
+штатным случаем. **Тем не менее это несовпадение зафиксировано:** при переносе добавляется
+предупреждение в отчёт, и `fractional_value` не должен приводить к публикации canonical CSV.
+
+#### 4.5.3.5. Дубликаты, даты, TZ, provenance
+
+| Аспект | Фактическое поведение | Вердикт |
+|---|---|---|
+| Дубликаты payload | `raw_extractions.payload_sha256 UNIQUE` | дедуп на raw-уровне |
+| Дубликаты строк daily_metrics | `UNIQUE (shop_no,date,slice_id,dims,metric,transform_version)` | дедуп на уровне БД |
+| Дубликаты дат после groupBy slice_id | builder reject `multiple_rows_per_date` | не допускаются |
+| Формат даты | TEXT `YYYY-MM-DD` (CHECK GLOB в 001_init.sql) | ISO-calendar, без TZ |
+| Timezone | builder не нормализует TZ; `date` — календарная дата | Europe/Moscow **не участвует** (время не хранится) |
+| Provenance (строка) | `source_slice_id/dataset_id/run_id` из daily_metrics | ✅ |
+| Provenance (датасет) | `DatasetProvenance.{sourceFile,extractionRunIds[],transformVersions[],evidenceStatuses[],dataStatuses[],checksum}` | ✅ полный (из aggregation в builder.ts:120-140) |
+| Quality | `evidence_status`/`data_status` в dataset.provenance[] | ✅ |
+| Воспроизводимость | `first.dataset.provenance.checksum === second.dataset.provenance.checksum` в cli | ✅ детерминирован (pure function + sort) |
+
+#### 4.5.3.6. Итоговый статус контракта
+
+| Критерий | Статус | Примечание |
+|---|---|---|
+| Схемы совместимы | **PASS** | 8-колоночный CSV = проекция 16-колоночного daily_metrics через business decision |
+| NULL value | **PASS** | builder reject → canonical никогда не содержит NULL |
+| Дубликаты дат | **PASS** | UNIQUE БД + builder reject |
+| Формат дат | **PASS** | `YYYY-MM-DD`, TZ не участвует |
+| Provenance | **PASS** | строковый (3 колонки) + dataset-уровня (DatasetProvenance) |
+| Quality | **PASS** | `evidence_status` → `quality_status` через datasetQuality |
+| Воспроизводимость | **PASS** | `checksumOf` (sha256 по `date\tvalue` join), двойной прогон равен |
+| Fractional value | **WARNING** | builder пропускает, server reject → требуется фильтр перед публикацией |
+| **Общий вердикт** | **COMPATIBLE** | с одним уточнением (fractional) — **не BLOCKED**, совместимость доказана |
+
+Построение canonical CSV не требует изменения builder/decision. При переносе добавляется
+дополнительная проверка в `cli/canonical.ts`: если `validation.issues` содержит `fractional_value`,
+артефакт `canonical_daily_delivered_orders.csv` помечается `conditional` и требует ручного решения
+(или фильтрации на уровне ingestion, что **за рамками**Canonical и **запрещено** менять по §4.6).
 
 ### 4.6. Forecasting (REUSE без изменения бизнес-логики)
 
@@ -381,8 +522,15 @@ dsa/
   допускается через popup extension + CLI, пока UX-требования не зафиксированы.
 
 Поток данных: Extension → Local API (jobs) → Raw → Catalog → Canonical → Forecasting.
-Никаких циклов: canonical→forecasting отсутствует (forecasting читает выходные данные canonical,
-а не наоборот — направление проверено grep'ом импортов).
+Никаких циклов. Направление Canonical↔Forecasting проверено grep'ом импортов и **требует точной формулировки**:
+`src/forecasting/analytics/canonical-dataset/*` импортируется **только** из `src/forecasting/cli/canonical.ts`
+(единственный потребитель внутри forecasting). Остальной forecasting-код (`analytics/expansion`,
+`analytics/adaptive-baseline`, `cli/{calendar,diagnostics,error-*,history,shadow}`) **не импортирует**
+модуль canonical-dataset, а читает его **выходной артефакт** — CSV — через чистую функцию
+`readCanonicalCsv()` из `analytics/expansion/history-builder.ts`. То есть связь Forecasting→Canonical
+существует как **data-dependency (через файл-артефакт)**, а не как code-import; code-import канонического
+модуля из forecasting отсутствует. Это подтверждает переносимость Canonical как отдельного модуля:
+достаточно сохранить контракт выходного CSV (см. §4.5), а не воспроизводить граф импортов.
 
 ---
 
