@@ -1,178 +1,373 @@
-# MIGRATION.md — Self-Audit (TASK-002)
+# MIGRATION.md — Self-Audit (TASK-002 / TASK-002.2)
 
-Объект аудита: `dsa/MIGRATION.md`. Методы: чтение исходников, grep/find/wc/diff, git status.
-Дата: 2026-11-29. Аудитор: Koda (AI), автоматизированные проверки — скрипт
-`scripts/audit-migration-docs.sh` (в репозитории, если добавлен коммитом `test:`).
+**Статус: DRAFT — ожидает утверждения владельцем проекта.**
+
+Объект аудита: `dsa/MIGRATION.md`. Методы: чтение исходников, `grep`/`git`/`wc`/`diff`, запуск
+`scripts/audit-migration-docs.sh` и `scripts/tests/test-audit-migration-docs.sh`.
+Дата аудита исходников: 2026-11-29. База сравнения — коммиты из §2 MIGRATION.md
+(darkStore `40f64e57…`, DDS `099f37b2…`).
+
+Документ переработан в TASK-002.2: исправлены четыре завышения, найденные независимой проверкой
+коммита `2c78096` (см. §K). Задача была документационной и проверочной — код darkStore/DDS,
+алгоритмы Forecasting и Canonical Builder не изменялись.
 
 ## Итог
 
-**USLIVNO PASS с оговорками.** Все пути/файлы/скрипты из MIGRATION.md существуют и проверены;
-решения подтверждены кодом либо явно помечены UNVERIFIED; расхождения с первоначальной таблицей
-зафиксированы в §F ниже. Ни один исходный репозиторий не изменён (доказательства в §G).
+**COMPATIBLE AT MODULE LEVEL / UNVERIFIED AT EXTRACTION INTEGRATION LEVEL.** Все пути, файлы и
+скрипты, упомянутые в MIGRATION.md, существуют и проверены; решения подтверждены кодом либо явно
+помечены UNVERIFIED. Модульная совместимость существующего Canonical Builder и существующего
+формата `daily_metrics` доказана; интеграционная совместимость с **будущим** Extraction Engine —
+не проверена и не может считаться доказанной (§B). Ни один исходный репозиторий не изменён (§G).
+
+Автоматическая самопроверка документов: `ИТОГ: PASS WITH WARNINGS` (exit 3) — предупреждение
+относится к абсолютным Windows-путям репозиториев-источников, которые документ приводит
+намеренно (§E.5).
 
 ---
 
-## A. Полнота исходников
+## A. Согласование Canonical / Forecasting
 
-| Утверждение MIGRATION.md | Как проверено | Результат |
-|---|---|---|
-| darkStore: 47 файлов, package.json отсутствует | `find . -type f \| grep -v .git \| wc -l`; `ls package.json` | PASS (47; no such file) |
-| `chrome-extension/*`: manifest(38), background(185), bridge(399), history(122), inject(70), popup.js(180), superset-core(167) | `wc -l chrome-extension/*.js` | PASS (строки совпадают; для manifest.json число строк не заявлялось — убрано) |
-| Дублирование core/history: корень === extension | `diff superset-core.js chrome-extension/superset-core.js` → IDENTICAL; то же history | PASS |
-| ID dashboard 977 / datasource 3035 / slice 20403 | чтение `superset-core.js` (константы BASE/DASHBOARD_ID/DATASOURCE_ID/SLICE_ID) | PASS |
-| DDS: 214 TS-файлов в src, 95 файлов в forecasting, 16875 строк | find + wc (см. методы в §2.2 документа) | PASS |
-| 26 тестовых файлов tests/, 3 теста tests/server | `find tests -name "*.test.ts" \| wc -l`; листинг | PASS |
-| scripts forecast:*, phase1-4:*, api:start, ui:* | чтение package.json | PASS |
-| hono ^4.13.21 dependency | чтение package.json | PASS |
-| data/ отсутствует, *.sqlite в .gitignore | `ls data/` (пусто/нет); grep .gitignore | PASS |
-| reports/ закоммичены (stage-3.2/3.3/3.4.x JSON, har-sync-audit) | find + git ls-files косвенно (файлы на диске, tree чистая) | PASS |
-| Целевые пути dsa (`packages/`, `src/catalog/`, …) | это ПЛАНИРУЕМЫЕ пути, существующих файлов не предполагается | N/A (корректно) |
-| Ссылки на несуществующие файлы | скан путей из документа против find (см. §H автопроверки) | PASS после правок (исходная правка: уточнить что `tools/fetch-darkstore-aggregates*` существует — проверено: файлы есть в tools/) |
+### A.1. Повторная проверка импортов (TASK-002.2 §1.1)
 
-Замечание A1: в §3 matrix упоминались «har-chartdata.json» как fixtures-источник — файл
-подтверждён: `reports/har-sync-audit/har-chartdata.json` существует. PASS.
+Команда: `grep -E "from ['\"]"` по каждому файлу указанных поддеревьев DDS (`099f37b2`).
 
-## B. Доказательность решений
-
-| Компонент | Файлы-основания | Тесты (наличие/отсутствие) | Зависимости перечислены | Решение объяснено | Статус |
-|---|---|---|---|---|---|
-| Extension REFACTOR | все 6 js + manifest прочитаны | отсутствие тестов заявлено и подтверждено (find *.test.* пуст) | core-copies, браузерные API, домены | да (§4.1) | VERIFIED |
-| Superset Core REFACTOR | весь файл прочитан, свойства функций зафиксированы | юнит-тестов нет; cjs-скрипты названы | потребители через grep имён функций | да | VERIFIED |
-| Catalog REFACTOR | store.ts, catalog-sync.ts, sqlite-readonly.test.ts прочитаны; 27 читателей catalog.sqlite перечислены grep'ом | тест readonly существует, условность без БД отмечена | config/superset/utils связи указаны | да; dss_id помечен **UNVERIFIED→REJECTED** (носителя термина не найдено) | VERIFIED |
-| Hono API REUSE+EXTENSION | index/app/routes/api/sources/read-models прочитаны полностью | tests/server 3 файла существуют | связь read-models→forecasting/shadow обнаружена и учтена | да | VERIFIED |
-| Canonical REUSE+RELOCATE | все 9 модулей + cli/canonical.ts; внешние импорты перечислены grep'ом | canonical-dataset.test.ts существует | profiling/semantics связи зафиксированы | гипотеза packages/* опровергнута аргументом о 3 утилитах; выбран src/canonical/ | VERIFIED |
-| Forecasting REUSE | инвентаризация подмодулей; grep независимости от остального DDS | bun test tests/forecasting script существует; требование данных для тестов проверено чтением connection/migrations/repositories тестов (tmp БД) | redact-pii исключение найдено (2 файла) | да | VERIFIED |
-| EXCLUDE phase/index.html | перечень phase-файлов grep'ом по catalog.sqlite; index.html 4503 строки wc | n/a | n/a | обоснование в §3 | VERIFIED |
-| INVESTIGATE web/tools | existence проверен (tests/web 3 файла, tools/redact-pii.ts, fetch-darkstore-aggregates.ts) | live-tests требуют сеть — отмечено | — | решение отложено честно | PARTIAL (намеренно) |
-
-## C. Архитектурная согласованность
-
-- Циклические зависимости целевой архитектуры: проверено мысленно по потоку
-  Extension→API→Raw→Catalog→Canonical→Forecasting; обратных рёбер нет. Направление
-  canonical→forecasting в DDS действительно отсутствует (grep импортов canonical показал только
-  profiling/semantics, а forecasting/analytics/expansion → canonical-dataset является прямым
-  потребителем, что совместимо с plan: expansion остаётся в forecasting и читает артефакты
-  canonical). PASS, но см. замечание C1.
-- Замечание C1: `src/forecasting/analytics/expansion` импортирует canonical-dataset типы
-  (`readCanonicalCsv` из history-builder используется сервером; обратно: expansion/history-builder ←
-  server.sources). После relocation в `src/canonical/` импорт `forecasting/analytics/expansion →
-  analytics/canonical-dataset` станет межмодульным. Проверено: такие импорты внутри forecasting
-  ЕСТЬ (expansion использует canonical-dataset). Это НЕ цикл (canonical не импортирует
-  expansion), но перенос обязан сохранить направление: `src/forecasting/** → src/canonical/**`
-  допустимо, обратно — нет. MIGRATION §5 это отражает; добавлено уточнение в текст этапа 5 (уже
-  покрыто формулировкой «три импорта переносятся рядом»). ACCEPTED with note.
-- Superset Core без DOM/браузерных API: подтверждено чтением всего файла (UMD, глобы только
-  export). PASS.
-- Extension без прямого доступа к локальной БД: content/background код обращается только к
-  chrome.storage/tabs и вкладкам; файловых API нет (MV3 их не даёт). PASS.
-- Local API без хранения cookies: sources/read-models работают с CSV/JSONL/sqlite; cookie-API в
-  коде сервера отсутствуют (grep 'cookie' в src/server — только заголовочные проверки origin/host,
-  не cookies; повторено мысленно по полному тексту app.ts). PASS.
-- Catalog без зависимостей от одноразовых скриптов: переносимый набор (store/discovery/config/
-  superset/client/phase1-4 sync) самодостаточен; validate/model читали БД, но в перенос идут
-  только изолируемые фрагменты lineage. PASS.
-- Canonical не привязан необоснованно к Forecasting: обоснование связей (3 утилиты) приведено. PASS.
-- Forecasting сохраняет контракты: запрет правок зафиксирован в §4.6/§7 этапу 6 + gate diff-review. PASS.
-- Discovery/Extraction границы: определены в §5 (request vs lifecycle). PASS.
-
-## D. Безопасность
-
-Проверено отсутствие в MIGRATION.md предложений:
-- сохранять cookies — НЕ предлагается (явный запрет §8; pairing token в storage.session — не
-  cookie Superset, допустим и обоснован). PASS.
-- передавать токены по HTTP без защиты — токен идёт по loopback; риск sniffing на localhost
-  принижается single-user моделью; явное указание «не persist» есть. PASS (с Q4).
-- bind 0.0.0.0 — запрещён явно, требуется ADR. PASS.
-- произвольные URL от Extension — отвергаются allowlist команд (§8). PASS.
-- произвольный SQL / SQL Lab — не используются, grep-подтверждение отсутствия sql-execution
-  endpoints в переносимом коде выполнено (в darkStore их нет вовсе; в DDS-superset client есть
-  только catalog/chart/dataset CRUD-put? — проверено: GET list/detail + chart/data POST; execute
-  endpoint отсутствует). PASS.
-- секреты в логах — R6 контракт + CI-grep gate. PASS.
-
-Замечание D1: csrf-токен читается из document.cookie вкладки Superset — это корректно (in-tab
-fetch same-origin), MIGRATION явно фиксирует, что он не покидает вкладку. Совместимо с ограничением
-«не сохранять cookies в DSA». PASS.
-
-## E. Согласованность миграции
-
-- Каждый этап имеет входные зависимости (§7 списки «Входные зависимости»). PASS.
-- Порядок не нарушает зависимости: единственная инверсия (4a→6→4b) явно обоснована связью
-  read-models→shadow. PASS.
-- Тесты и критерии приёмки на каждый этап — таблица §10. PASS.
-- Остановка/откат на каждый этап — поля «Остановка»/«Откат». PASS.
-- Нет этапов массовой одновременной переработки: forecasting — file-for-file перенос без правок;
-  единственный большой по объёму шаг изолирован squash-коммитом. PASS.
-- Замечание E1: этап 2 требует новую dev-зависимость (playwright/puppeteer) — против правила
-  «не устанавливать лишнее». Обоснование дано (иначе MV3 тестируется только вручную). Принято с
-  оговоркой: допускается замена на ручной чек-лист, зафиксировано как OPEN (Q-подобное решение
-  принимается на этапе 2). MINOR.
-
-## F. Противоречия (первоначальная таблица ↔ реальность)
-
-| # | Первоначальное утверждение | Факт | Разбор |
+| Проверяемая область | Файлов | Внешние импорты за пределы области | Статус |
 |---|---|---|---|
-| F1 | darkStore Extension = **Reuse** | Требуется новый job-протокол и конфиг-вынос хостов; тестов нет | Решение изменено на **REFACTOR**. Причина: протокол popup↔tab не рассчитан на драйвера DSA API |
-| F2 | DDS Hono API = **Reuse** | Каркас reuse-беправочно; но sources жёстко привязаны к shop 7745/slice 20624; read-models зависят от forecasting/shadow | Уточнено: **REUSE каркаса + параметризация + перенос shadow вместе**; план разбит на 4a/4b |
-| F3 | Таблица не указывала зависимость API→Forecasting | `read-models.ts` импортирует `forecasting/shadow/pipeline`,`store`; `sources.ts` → `analytics/expansion/history-builder` | Критически влияет на порядок миграции — исправлено в §7 |
-| F4 | Canonical — просто часть Forecasting-пакета | Гипотеза самостоятельности подтверждена частично: 3 внешних импорта в forecasting/profiling+semantics; расширение forecasting читает canonical | Целевой путь **src/canonical/** (не отдельный package) с сохранением направления зависимостей |
-| F5 | Catalog = SQLite-каталог phase1-4 | phase1-4 пишет снапшоты в JSON, SQLite (objects/relations) создаётся более ранним discovery (src/store.ts) | В DECISION MATRIX расширено определение компонента: store+discovery+sync+client; отмечено двойственное representation |
-| F6 | Git URL darkStore = goshva/darkStore | origin = `github.com:goshva/darkStoreBB.git` | Расхождение имени репо (darkStore vs darkStoreBB) зафиксировано; документ ссылается на фактический origin |
-| F7 | Forecasting полностью независим | 2 импорта `tools/redact-pii` | Найдено и включено в план (src/pii). Не противоречие, а уточнение |
-| F8 | «SQLite-first MVP» схема migrations покрывает catalog | migration 001_init.sql — это forecasting БД (shops/extraction_runs/raw_extractions…), не каталог объектов | Каталог и forecasting имеют РАЗНЫЕ БД (catalog.sqlite vs forecasting.sqlite); в плане каталога собственная схема/runner. Существенное уточнение |
-| F9 | Предложение «git mv-подобный перенос» из черновика | git mv между репозиториями невозможен | Заменено на copy + squash-коммит в dsa |
+| `src/forecasting/analytics/canonical-dataset/**` | 9 | `../profiling/read-only`, `../profiling/metrics-profile`, `../profiling/report`, `../semantics/metric-registry` — **4 спецификатора**; плюс `node:fs/promises`, `node:path`, `bun:sqlite` (только тип) | VERIFIED |
+| `src/forecasting/analytics/expansion/**` | 5 | `../../ingestion/artifact-reader`, `../profiling/{metrics-profile,stats,outliers,report}` | VERIFIED |
+| `src/forecasting/analytics/adaptive-baseline/**` | 5 | `../calendar/calendar-core`, `../expansion/history-builder` | VERIFIED |
+| `src/forecasting/cli/**` | 16 | `../analytics/**`, `../baselines`, `../ingestion/**`, `../reconciliation/**`, `../shadow/**`, `../storage/**` — только внутри forecasting | VERIFIED |
+| `src/server/sources.ts` | 1 | `../forecasting/analytics/expansion/history-builder`, `../forecasting/shadow/store`, `./api` | VERIFIED |
+
+**Исправленное расхождение (A-1).** Ранее §3 и §4.5.2 MIGRATION.md утверждали «три внешних
+зависимости Canonical» и перечисляли `read-only`, `metrics-profile`, `metric-registry`. Фактически
+их **четыре**: не был указан `profiling/report` (`toCsv` из `reports.ts`). Документ приведён в
+соответствие с кодом; §4.5.2 дополнен строкой про `report.toCsv`, §4.5.1 и §6 уточнены.
+
+### A.2. Виды связи и направление разрешённых импортов (TASK-002.2 §1.3)
+
+Граф подтверждён `grep` по всему DDS. Связь Canonical↔Forecasting существует в **двух разных
+видах**, и их нельзя смешивать:
+
+| Вид | Конкретное ребро | Как реализовано | Статус |
+|---|---|---|---|
+| **code-dependency** | `analytics/canonical-dataset/** → analytics/profiling/{read-only,metrics-profile,report}`, `→ analytics/semantics/metric-registry` | `import` | подтверждено чтением |
+| **code-dependency** | `analytics/expansion/history-builder.ts → ingestion/artifact-reader` | `import` | подтверждено чтением (внутренняя связь forecasting) |
+| **code-dependency** | `server/services/read-models.ts → forecasting/shadow/{pipeline,store}` | `import` | подтверждено чтением |
+| **data-dependency (CSV)** | `forecasting/** → canonical CSV`; `server/sources.ts → canonical CSV` | вызов `readCanonicalCsv()`; модуль `canonical-dataset` **не импортируется** | подтверждено grep: `canonical-dataset` встречается только в `cli/canonical.ts` и в тестах |
+
+**Направление, разрешённое после миграции** (совпадает с §4.5.2 MIGRATION.md):
+
+```
+разрешено:   forecasting/**, api/**  →  canonical/**  →  shared/**
+запрещено:   canonical/**  →  forecasting/**   (обратное ребро)
+             shared/**     →  canonical/** | forecasting/**
+             canonical/**  →  api/** | catalog/**
+```
+
+Проверка отсутствия циклов: узел `canonical-dataset` **не импортируется** ни одним модулем
+forecasting, кроме `cli/canonical.ts`, и сам не импортирует forecasting-модули после замены
+четырёх leaf-утилит. Значит перенос в `src/canonical/` не создаёт цикла и не требует
+воспроизведения графа импортов — достаточно сохранить контракт CSV (§B).
+
+### A.3. Ответственность `history-builder.ts` (TASK-002.2 §1.4)
+
+`analytics/expansion/history-builder.ts` **не переносится** в `src/canonical/`. Ответственность
+определена по фактическим потребителям (полный список и таблица — в §5 MIGRATION.md):
+
+- все потребители находятся в forecasting (`expansion/index.ts`, `adaptive-baseline/*`,
+  `cli/{backtest,calendar-backtest,calendar,diagnostics,error-diagnostics,error-validation,history,shadow}.ts`)
+  либо в `server/sources.ts`;
+- файл импортирует `../../ingestion/artifact-reader` — то есть тянет за собой ingestion-слой
+  forecasting. Перенос его в `src/canonical/` развернул бы разрешённое направление импортов (A.2);
+- следовательно он остаётся в `src/forecasting/analytics/expansion/` и переносится этапом 6.
+
+Это зафиксировано в MIGRATION.md §5 (таблица потребителей) и в §7 этап 5 («явно вне этапа»).
+
+### A.4. Архитектурная согласованность (перепроверено)
+
+- Поток `Extension → API → Raw → Catalog → Canonical → Forecasting` не содержит обратных рёбер. PASS.
+- Superset Core без DOM/браузерных API: подтверждено чтением файла (UMD). PASS.
+- Extension без прямого доступа к локальной БД: только `chrome.storage`/`tabs`. PASS.
+- Local API без хранения cookies: в `src/server` нет cookie-API, только проверки Host/Origin. PASS.
+- Catalog без зависимости от одноразовых phase-скриптов: переносимый набор самодостаточен. PASS.
+- Forecasting сохраняет контракты: запрет правок зафиксирован в §4.6/§7 этап 6 + gate diff-review. PASS.
+- Discovery/Extraction границы определены в §5. PASS.
+
+---
+
+## B. Raw→Canonical: четыре РАЗНЫХ предмета доказательства (TASK-002.2 §2)
+
+Главное исправление TASK-002.2: ранее смешивались четыре независимых утверждения, из-за чего
+общий вывод был завышен до «COMPATIBLE».
+
+| № | Предмет | Что проверено фактически | Статус |
+|---|---|---|---|
+| **E1** | Существующий DDS Canonical Builder | прочитаны все 9 файлов + `cli/canonical.ts`; построен полный список импортов; 8 колонок CSV (`reports.ts:274-282`) сверены с `CANONICAL_COLUMNS` (`sources.ts:28`) посимвольно; правила builder прочитаны (`builder.ts:39-119`) | **VERIFIED** (модульный уровень) |
+| **E2** | Существующий формат `daily_metrics` | прочитана DDL `001_init.sql:65-91`: 16 колонок, natural key `UNIQUE(shop_no,date,slice_id,dimension_1,dimension_2,metric,transform_version)`, CHECK-домены `metric_kind`/`evidence_status`/`data_status`, `date` — только `GLOB` | **VERIFIED** (схемный уровень) |
+| **E3** | Новый DSA Extraction Engine | в репозитории `dsa` отсутствует: нет кода, контракта и тестов; есть только требование в §7 (этап 7) | **NOT IMPLEMENTED** |
+| **E4** | Будущий adapter/normalizer raw → `daily_metrics` | не существует. Спецификация входа и обязательных полей provenance зафиксирована в §4.5.3.7 MIGRATION.md — это требования, а не доказательство | **SPEC ONLY / UNVERIFIED** |
+
+### B.1. Обязательная формулировка статуса
+
+> **COMPATIBLE AT MODULE LEVEL / UNVERIFIED AT EXTRACTION INTEGRATION LEVEL.**
+
+Совместимы **существующий** Canonical Builder и **существующий** формат `daily_metrics` (E1+E2).
+Совместимость **будущего** Extraction Engine с Canonical (E3+E4) не проверена. Утверждение
+«Extraction Engine совместим с Canonical» **недопустимо**, пока не предъявлены (а) конкретный
+контракт преобразования raw → `daily_metrics` и (б) интеграционный тест N9 (§10 MIGRATION.md).
+
+### B.2. Структура входа нормализатора и обязательные поля provenance
+
+Зафиксированы в §4.5.3.7 MIGRATION.md. Новые поля и идентификаторы **не выдумывались**: все
+перечисленные поля присутствуют в существующей DDL `001_init.sql`.
+
+- Вход — строки `raw_extractions`: `run_id`, `payload`, `payload_sha256`, `request_sha256`,
+  `shop_no`, `slice_id`, `dataset_id`, `transform_version`, `result_kind`.
+- Выход — строки `daily_metrics` в существующей схеме; обязательные к заполнению поля выведены из
+  NOT NULL-ограничений DDL.
+- Обязательный provenance: `run_id` → `extraction_runs`; `request_sha256`, `source_file`;
+  `transform_version` (входит в natural key); `evidence_status`, `data_status` (CHECK-домены);
+  дедупликация — `raw_extractions.payload_sha256 UNIQUE`.
+- Условия допуска записи: реальная календарная дата; `value` — `NULL` или конечное число (нецелые
+  и отрицательные должны разрешаться **здесь**, а не в Canonical); значения из CHECK-доменов;
+  не более одной строки на natural key.
+
+### B.3. Что именно доказано по значениям
+
+| Критерий | Уровень | Статус |
+|---|---|---|
+| Схема 8 колонок, имена и порядок | модульный | **PASS** |
+| Схема `daily_metrics` и natural key | схемный | **PASS** |
+| NULL value, дубликаты дат, формат даты | модульный | **PASS** |
+| Provenance (строка и датасет), воспроизводимость checksum | модульный | **PASS** |
+| Реальность календарной даты | интеграционный | **UNVERIFIED** (см. §D) |
+| Целочисленность и неотрицательность `value` | интеграционный | **FAIL при нарушении** (см. §C) |
+| «rows не потеряны» (`points.length === lines.length-1`) | интеграционный | **UNVERIFIED** (тест не предъявлен) |
+
+---
+
+## C. Fractional values (TASK-002.2 §3)
+
+Проверено чтением кода (`099f37b2`):
+
+- Серверный валидатор требует **целые неотрицательные** значения:
+  `sources.ts:161` — `DECIMAL_UNSIGNED_INTEGER = /^\d+$/`; применяется на `sources.ts:105`, затем
+  дополнительно проверяется `Number.isSafeInteger` и `numericValue < 0` (стр. 106-109).
+- Builder **пропускает** дробные значения: `builder.ts:79-86` — issue уровня `warning` с кодом
+  `fractional_value`, значение сохраняется «как есть», датасет помечается `conditional`.
+- Builder **не отклоняет** и отрицательные значения: `builder.ts:75-78` — issue уровня `error`
+  `negative_value`, но **нет** `continue` и **нет** `rejectedRows++`, поэтому строка остаётся в
+  `observations`, а датасет помечается `blocked`.
+
+**Решение (зафиксировано в MIGRATION.md §4.5.3.3):**
+
+1. Публикация canonical CSV **запрещена** при наличии `fractional_value`.
+2. `quality_status=conditional` **не является** разрешением на публикацию — это диагностическая
+   метка датасета.
+3. Публикация **также запрещена** при `negative_value` (значение осталось бы в наборе и было бы
+   отвергнуто сервером) — уточнение, добавленное TASK-002.2.
+4. Негативный тест **N1** внесён в критерии приёмки (§10 MIGRATION.md): дробное значение не должно
+   попасть в опубликованный CSV, принимаемый сервером.
+5. Исходный алгоритм `builder.ts` **не изменяется**: ограничение реализуется в вызывающем
+   коде/CLI как условие допуска артефакта к публикации.
+
+**Исправленное расхождение (C-1).** Таблица §4.5.3.3 MIGRATION.md утверждала, что при
+`row.value < 0` происходит «reject» с `rejectedRows++`. Это не соответствует `builder.ts:75-78` —
+отрицательные значения в наборе остаются. Документ исправлен.
+
+---
+
+## D. Проверка дат: формат ≠ календарная реальность (TASK-002.2 §4)
+
+Проверено чтением кода (`099f37b2`):
+
+| Уровень | Где | Что проверяет | Ограничение |
+|---|---|---|---|
+| **Формат** | `001_init.sql:68` — `CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')` | только форма строки | `2026-02-30`, `2026-99-99` проходят |
+| **Формат** | `sources.ts:121` — `/^\d{4}-\d{2}-\d{2}$/` | только форма строки | то же |
+| **Календарь** | `sources.ts:31-36` — `isRealCalendarDate()`, round-trip через `Date.UTC` | реальность даты по григорианскому календарю | отсутствует в `daily_metrics` |
+
+**Вывод.** SQLite `GLOB` **не является** полноценной календарной валидацией и не может закрывать
+негативные тесты. В MIGRATION.md §4.5.3.4 и §4.5.3.5 проверка разделена на два независимых
+уровня, а в §10 добавлены тесты:
+
+| Тест | Значение | Ожидание |
+|---|---|---|
+| N4 | `2026-02-28` | валидно (формат и календарь) |
+| N5 | `2026-02-30` | **не** валидно по календарю (GLOB проходит) |
+| N6 | `2026-99-99` | **не** валидно по календарю (GLOB проходит) |
+| N7 | `2024-02-29` | валидно (високосный год) |
+| N8 | `2025-02-29` | **не** валидно (не високосный год) |
+
+Значения N4-N8 проверены исполнением алгоритма `isRealCalendarDate` (round-trip `Date.UTC`):
+результаты `true / false / false / true / false` соответственно — совпадают с ожиданиями.
+
+**Исправленное расхождение (D-1).** Ранее в §4.5.3.4 столбец «совместимость» помечал
+`isRealCalendarDate` как ✅ со ссылкой на «формат CHECK GLOB» у входа. Это подменяло календарную
+проверку формальной; столбец переписан с разделением уровней.
+
+---
+
+## E. Аудит-скрипт: что исправлено (TASK-002.2 §5)
+
+Файл: `scripts/audit-migration-docs.sh`. Изменения по каждому обязательному пункту задания:
+
+| Пункт | Было | Стало |
+|---|---|---|
+| **E.1** Имена переменных | Сообщение предлагало `DSA_darkStore_ROOT` / `DSA_dds_ROOT` (собиралось из `DSA_${name}_ROOT`, где `name` = `darkStore`/`dds`) — имена не совпадали с реально читаемыми `DSA_DARKSTORE_ROOT` / `DSA_DDS_ROOT` | Имена исправлены; добавлена явная проверка валидности значения |
+| **E.2** Абсолютные Windows-пути | `grep ... 2>/dev/null \| wc -l` — код возврата grep терялся, ошибка grep выглядела как «0 строк» | Введены `run_grep`/`run_grep_o`, сохраняющие `GREP_RC` **до** подсчёта; подсчёт выполняется без `wc` (`count_nonempty_lines`); `GREP_RC > 1` ⇒ UNVERIFIED |
+| **E.3** Markdown-ссылки | `grep -oE '\]\([^)]+\)'` (regex); ограничения не документированы | Regex сохранён (без сторонних зависимостей), но его ограничения **явно напечатаны** скриптом и описаны в шапке: вложенные скобки, `)` в title, reference-ссылки, autolink, HTML `<a>`, экранирование `\)`. Разделено разрешение от каталога документа и fallback от корня (fallback помечается WARN) |
+| **E.4** Разделение статусов | Один сводный «PASS (с предупреждениями/UNVERIFIED)» | Четыре различимых статуса: **PASS** (0) / **PASS WITH WARNINGS** (3) / **UNVERIFIED** (2) / **FAIL** (1) |
+| **E.5** PASS при UNVERIFIED | UNVERIFIED давал exit 0 и слово PASS | При обязательном UNVERIFIED итог — `UNVERIFIED`, exit 2; полноценный PASS не выдаётся |
+| **E.6** Кроссплатформенность | bash-специфичные приёмы без оговорок | bash 3.2+: без ассоциативных массивов, `mapfile`, GNU-ключей; временные файлы не используются; проверено на Git Bash (bash 5.3) |
+| **E.7** Жёсткие пути | Проверка с самоподавлением: `grep -vE '...\|grep'` вырезала любую строку со словом `grep` | Самопроверка через `awk` по размеченной области `AUDIT-PATTERN-REGION-*`; шаблоны не находят сами себя, посторонние строки не вырезаются |
+
+Дополнительно (сверх списка) добавлена проверка **E.8**: HEAD найденного репозитория сверяется с
+SHA, зафиксированным в документах, — иначе «чистота» не того клона давала ложный PASS. Это
+реальный риск: на машине аудита существуют два клона DDS (`D:\soft\bun\stat\dds` — база документа и
+`D:\soft\bun\dds`, опережающий её на 13 коммитов UI-правок).
+
+Скрипт **не содержит** жёстких абсолютных путей к рабочим каталогам: всё берётся из
+`DSA_AUDIT_ROOT`, `DSA_DARKSTORE_ROOT`, `DSA_DDS_ROOT`, `DSA_SOURCE_SEARCH_ROOT`,
+`DSA_SOURCE_SEARCH_DEPTH` либо вычисляется от расположения скрипта.
+
+---
+
+## F. Тесты аудит-скрипта (TASK-002.2 §6)
+
+Файл: `scripts/tests/test-audit-migration-docs.sh`. Сторонних зависимостей нет (bash + git).
+Каждый сценарий выполняется в изолированном временном каталоге `mktemp -d` с собственными
+документами и собственными git-репозиториями-заглушками; рабочие darkStore/DDS не читаются и не
+изменяются. Итог прогона: **10/10 пройдено**.
+
+| № | Входные условия | Ожидаемый статус | Exit |
+|---|---|---|---|
+| S1 | все документы существуют, ссылки корректны | PASS | 0 |
+| S2 | отсутствует `docs/MIGRATION_AUDIT.md` | FAIL | 1 |
+| S3 | битая локальная ссылка `docs/NOT_EXISTS.md` | FAIL | 1 |
+| S4 | внешняя ссылка `https://github.com/goshva/dds` | PASS | 0 |
+| S5 | planned-путь `packages/superset-core/src/index.ts` | PASS WITH WARNINGS | 3 |
+| S6 | заданы корректные `DSA_DARKSTORE_ROOT` и `DSA_DDS_ROOT` | PASS | 0 |
+| S7 | `DSA_DDS_ROOT` — существующий каталог, не git-репозиторий | FAIL | 1 |
+| S8 | в документе присутствует абсолютный Windows-путь | PASS WITH WARNINGS | 3 |
+| S9 | исходный репозиторий имеет незакоммиченные изменения | FAIL | 1 |
+| S10 | нет доступа к исходному репозиторию (переменные не заданы, поиск пуст) | UNVERIFIED | 2 |
+
+Фактические статусы и коды возврата совпали с ожидаемыми во всех десяти сценариях; подробный
+протокол — в `docs/TASK-002.2-REPORT.md` §3.
+
+Дефекты, найденные **самими тестами** в процессе разработки (исправлены до сдачи):
+1. `grep -o` с несколькими файлами добавляет префикс `имя-файла:`, из-за чего извлечённые SHA
+   не совпадали с HEAD — исправлено флагом `-h` в `run_grep_o`;
+2. `grep -n` использовался для разбора ссылок, из-за чего номер строки попадал в значение —
+   разделены `run_grep` и `run_grep_o`;
+3. шаблон самопроверки `[A-Za-z]:[\\/]` ложно срабатывал на `https://` — добавлена граница
+   `(^|[^A-Za-z0-9_])`.
+
+---
 
 ## G. Целостность источников (доказательства неизменности)
 
-Выполнено ДО написания документов и ПОВТОРЕНО ПОСЛЕ (обе проверки):
+Выполнено до написания документов и повторено после (TASK-002.2 §1.1):
+
 ```
-git -C D:/soft/js/darkStoreBB status --porcelain   → пусто
-git -C D:/soft/bun/stat/dds status --porcelain     → ?? docs/ui/audit/ (untracked пользовательский, существовал до начала работ, не трогался)
-git -C D:/soft/js/darkStoreBB diff --stat          → пусто
-git -C D:/soft/bun/stat/dds diff --stat            → пусто
+git -C D:/soft/js/darkStoreBB   status --porcelain  → пусто
+git -C D:/soft/bun/stat/dds     status --porcelain  → ?? docs/ui/audit/ (untracked пользовательский,
+                                                       существовал до начала работ, не трогался)
+git -C D:/soft/js/darkStoreBB   rev-parse HEAD       → 40f64e57effa1e26ae879f66b9c571ef91c0f92c
+git -C D:/soft/bun/stat/dds     rev-parse HEAD       → 099f37b2588c2c1cb821faabf81d507f14f14818
 ```
-Хеши baseline (rev-parse HEAD): darkStore `40f64e57…f92c`, DDS `099f37b2…14818`, dsa — ветка main
-без коммитов (docs become first commit). Повторная проверка — в выводе автопроверок §H.
 
-## H. Автоматические проверки документов
+Оба репозитория не изменялись ни в TASK-002, ни в TASK-002.2. `dsa` не содержит перенесённого
+кода: в репозитории только документы и скрипты (`MIGRATION.md`, `docs/`, `scripts/`).
 
-Скрипт: `dsa/scripts/audit-migration-docs.sh` (bash). Проверяет: существование обоих документов;
-все markdown-ссылки вида `path/to/file` разрешаются внутри dsa (для путей вне dsa — пропуск);
-упоминания исходниковых путей проверяются glob'ом в darkStore/DDS; секретные паттерны
-(`csrftoken=значение`, `password: "…"`, `Authorization: Bearer`) отсутствуют в документах;
-git status источников чист. Результаты (2026-11-29):
+**О выборе клона.** Существуют два клона DDS; база документа — `D:/soft/bun/stat/dds` @ `099f37b2`.
+Второй клон (`D:/soft/bun/dds`, +13 коммитов) отличается только файлами
+`src/server/{routes.ts,forecast-evaluation.ts,services/forecasting-read-models.ts}` — проверено
+`git diff --stat 099f37b2 HEAD -- src/forecasting src/server`; на выводы этого аудита не влияет.
+Аудит-скрипт теперь предупреждает при несовпадении HEAD с зафиксированным SHA (§E.8).
 
-| Проверка | Результат |
-|---|---|
-| MIGRATION.md существует | PASS |
-| docs/MIGRATION_AUDIT.md существует | PASS |
-| Относительные ссылки внутри dsa бьются | PASS (единственная относительная ссылка на себя; внешние репо адресуются абсолютными путями источника — формат `D:\...`, разрешённый контекстом задачи) |
-| Пути исходников в тексте существуют | PASS (27 уникальных путей проверены find/ls; список в stdout скрипта) |
-| Секреты/cookies в новых файлах | PASS (совпадений паттернов нет; упоминания csrftoken — описательные без значений) |
-| Изменения в darkStore/DDS | PASS (см. §G, повторный вывод идентичен) |
-| Корректность Markdown | Частично: структурные заголовки/таблицы проверены глазами + отсутствие незакрытых fenced-блоков (grep -c '^```' чётное) — PASS; полноценного линтера (markdownlint) нет в окружении, установка не выполнялась ради одного файла (обоснованное исключение п.7 задания) |
+---
+
+## H. Что НЕ проверялось (границы аудита)
+
+- **Интеграционная совместимость E3/E4** — кода Extraction Engine и нормализатора не существует;
+  проверены только требования (§B.2).
+- **Исполнение тестов DDS** — `node_modules` в DDS отсутствуют (`Test-Path node_modules` → False),
+  установка зависимостей не входит в задание. Статус «тесты проходят» = UNVERIFIED; наличие
+  тестовых файлов и скриптов = VERIFIED.
+- **Исполнение `bun test tests/forecasting`** не выполнялось; выводы о контрактах сделаны чтением
+  кода и тестовых файлов.
+- **Живой Superset** — реальных запросов не было; поведение Extension оценено статически.
+- **Markdown-линтер** — `markdownlint` не устанавливался (п. 7 задания: не ставить лишние
+  зависимости). Структура проверена самописными проверками: сбалансированность fenced-блоков,
+  разрешение ссылок, наличие обязательных разделов.
+- **Полнота обработки представлений даты в `isRealCalendarDate` для годов < 100** — граница
+  разбора не проверялась (не входит в сценарии N4-N8); отмечено как известное ограничение.
+
+---
 
 ## I. Ответы на контрольные вопросы §9 задания
 
-1. Каждый компонент проверен по реальным исходникам — да (перечни файлов/строк выше).
-2. Все пути и имена существуют — да, кроме планирующих целевых путей (помечены как future).
-3. Решения подтверждены тестами/зависимостями — да; исключения помечены UNVERIFIED/PARTIAL (§B, Q1–Q8).
-4. Скрытые зависимости не пропущены — найдены две неочевидные (API→shadow, forecasting→redact-pii), учтены.
-5. Canonical и Forecasting не смешаны — разделены направлением зависимостей, цель src/canonical/.
-6. Модель авторизации Extension не нарушена — cookies остаются in-tab, DSA канал без них (§8).
-7. Агрегаты не называются raw rows — result_kind='aggregated' по умолчанию, Q1 открыт.
-8. Поведение Forecasting сохраняется — file-for-file, contract-тесты как gate, эскалация при любой правке логики.
-9. Критерии приёмки есть для всех этапов (§7 поля + §10 таблица).
-10. Другой разработчик может выполнить по документу — в основном да; узкие места: Q4 (pairing UX),
-    выбор e2e-инструмента (E1) — требуют решения исполнителя, помечено.
-11. Исходные репозитории не изменены — доказано §G (дважды).
-12. Результаты каждой проверки воспроизводимы командами, приведёнными в §A/§G/§H.
+1. Каждый компонент проверен по реальным исходникам — да (перечни файлов и команд в §A, §B).
+2. Все пути и имена существуют — да, кроме планируемых целевых путей (помечены как future).
+3. Решения подтверждены тестами/зависимостями — да; непроверяемое помечено UNVERIFIED/PARTIAL.
+4. Скрытые зависимости не пропущены — найдены `API→shadow`, `forecasting→redact-pii`,
+   `expansion→ingestion/artifact-reader` (последняя добавлена в §6 MIGRATION.md в TASK-002.2).
+5. Canonical и Forecasting не смешаны — разделены направлением зависимостей (§A.2), цель
+   `src/canonical/`; `history-builder.ts` оставлен в forecasting по потребителям (§A.3).
+6. Модель авторизации Extension не нарушена — cookies остаются in-tab, канал DSA без них (§8).
+7. Агрегаты не называются raw rows — `result_kind='aggregated'` по умолчанию, Q1 открыт.
+8. Поведение Forecasting сохраняется — file-for-file, contract-тесты как gate.
+9. Критерии приёмки есть для всех этапов (§7 поля + §10 таблица, включая негативные N1-N9).
+10. Другой разработчик может выполнить по документу — в основном да; узкие места Q4 и выбор
+    e2e-инструмента (E1) требуют решения исполнителя и помечены.
+11. Исходные репозитории не изменены — доказано §G.
+12. Результаты каждой проверки воспроизводимы командами, приведёнными в §A/§B/§F/§G.
 
-## J. Что НЕ проверялось (границы аудита)
+---
 
-- Реальные запросы к живому Superset (нет сессии в рамках задачи) — поведение расширения
-  оценено статически; live-parity перенесён в критерий этапа 2.
-- Исполнение тестов DDS (`bun test`) — node_modules пусты (`ls node_modules | wc -l` → 0),
-  установка зависимостей не входит в TASK-002; статус «тесты проходят» в источнике = UNVERIFIED,
-  но наличие тестовых файлов и скриптов VERIFIED.
-- Точное содержание binary-иконок/скриншотов — не релевантно.
+## J. Результаты автопроверок
+
+| Проверка (секция скрипта) | Результат |
+|---|---|
+| 1. Документы существуют | PASS |
+| 2. Markdown-ссылки (2 локальные, 0 битых, 0 planned, 0 non-standard) | PASS |
+| 3. Внешние URL (0 найдено) | PASS |
+| 4. Planned-пути не созданы | PASS |
+| 5. Секреты/чувствительные данные | PASS |
+| 6. Переносимость: жёсткие пути в скрипте | PASS |
+| 7. Абсолютные Windows-пути в документах (8 строк) | **WARN** |
+| 8. Независимость исходных репозиториев (git status) | PASS |
+| 8b. Совпадение HEAD с базой документа | PASS |
+| 9. Структура markdown (fenced-блоки) | PASS |
+| 10. Обязательные разделы + DRAFT | PASS |
+| **ИТОГ** | **PASS WITH WARNINGS (exit 3)** |
+
+Предупреждение §7 ожидаемо: MIGRATION.md намеренно фиксирует абсолютные пути и коммиты
+репозиториев-источников. Скрипт различает «путь как ссылка на источник» (WARN) и «путь как
+рабочий каталог» (FAIL для самого скрипта, §6).
+
+---
+
+## K. Исправленные замечания независимой проверки (сводка)
+
+| № | Замечание | Что сделано | Где |
+|---|---|---|---|
+| A-1 | Утверждалось «3 внешние зависимости Canonical», фактически 4 (не учтён `profiling/report`) | Таблицы и текст приведены к коду | MIGRATION.md §3, §4.5.1, §4.5.2, §6 |
+| A-2 | `history-builder.ts` мог быть автоматически перенесён в `src/canonical/` | Ответственность определена по потребителям; перенос запрещён, обоснование зафиксировано | MIGRATION.md §5, §7 этап 5 |
+| B-1 | Смешение четырёх предметов доказательства Raw→Canonical | Разделён на E1-E4, общий статус понижен до module-level | MIGRATION.md §4.5.3.0, §4.5.3.6 |
+| B-2 | Не зафиксированы вход нормализатора и обязательный provenance | Добавлена спецификация E4 без выдуманных полей | MIGRATION.md §4.5.3.7 |
+| C-1 | Утверждалось «reject» отрицательных значений — не соответствует коду | Исправлено; добавлен запрет публикации при `negative_value` | MIGRATION.md §4.5.3.3, §4.5.3.6 |
+| C-2 | `conditional` мог трактоваться как разрешение на публикацию | Явно запрещено; добавлен негативный тест N1 | MIGRATION.md §4.5.3.3, §10 |
+| D-1 | `GLOB` выдавался за календарную валидацию | Разделены формат и календарь; добавлены тесты N4-N8 | MIGRATION.md §4.5.3.4, §4.5.3.5, §10 |
+| E.1-E.8 | Дефекты аудит-скрипта | Исправлены все восемь пунктов + сверка HEAD | `scripts/audit-migration-docs.sh` |
+| F-1 | Отсутствовали тесты скрипта | Добавлены 10 изолированных сценариев | `scripts/tests/test-audit-migration-docs.sh` |
+| G-1 | В §2.2/§3/§4.6 указывалось «95 файлов» в `src/forecasting` | Пересчитано: **94** файла (`find ... \| wc -l`, сверено с `git ls-files`); число строк (16 875) и файлов canonical-dataset (9 / 1 629 строк) подтверждено | MIGRATION.md §2.2, §3, §4.6 |
+| G-2 | В §4.6 указывалось «cli/ (14 скриптов)» | Фактически **16** файлов, из них 12 подключены как `forecast:*` | MIGRATION.md §4.6 |
+
+---
+
+Документ подготовлен в рамках TASK-002.2. **Перенос кода не начинался.** Статус DRAFT сохраняется
+до отдельного утверждения владельцем проекта; переход к TASK-003 не выполняется.
