@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1f5f9">
+<title>Анкета · Зонирование и аналитика даркстора</title>
+<style>
+:root{
+  --bg:#f1f5f9; --card:#fff; --ink:#0f172a; --muted:#64748b;
+  --accent:#2563eb; --accent-d:#1d4ed8; --soft:#dbeafe;
+  --line:#e2e8f0; --danger:#dc2626; --ok:#16a34a;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; color:var(--ink); background:var(--bg);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  padding-bottom:calc(108px + env(safe-area-inset-bottom));
+}
+
+/* ---------- topbar ---------- */
+.topbar{
+  position:sticky; top:0; z-index:50;
+  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background:rgba(255,255,255,.92);
+  backdrop-filter:saturate(180%) blur(12px);
+  -webkit-backdrop-filter:saturate(180%) blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.topbar h1{margin:0 0 8px; font-size:15px; font-weight:650; letter-spacing:-.01em}
+.bar{height:6px; background:#e2e8f0; border-radius:99px; overflow:hidden}
+.bar-fill{height:100%; width:0; border-radius:99px;
+  background:linear-gradient(90deg,#60a5fa,#2563eb); transition:width .25s ease}
+.count{margin-top:6px; font-size:12px; color:var(--muted); text-align:right; font-variant-numeric:tabular-nums}
+
+/* ---------- layout ---------- */
+.wrap{max-width:720px; margin:0 auto; padding:4px 16px 24px}
+.section{
+  margin:26px 0 12px; padding-left:2px;
+  font-size:12.5px; font-weight:700; letter-spacing:.07em;
+  text-transform:uppercase; color:var(--muted);
+}
+.card{
+  background:var(--card); border:1px solid rgba(226,232,240,.9);
+  border-radius:16px; padding:16px; margin-bottom:12px;
+  box-shadow:0 1px 2px rgba(15,23,42,.04);
+  scroll-margin:90px 0 130px;
+}
+.card.hidden{display:none!important}
+.card.invalid{border-color:var(--danger); box-shadow:0 0 0 4px rgba(220,38,38,.08)}
+
+.qlabel{display:block; font-weight:600; font-size:15.5px; line-height:1.35; margin-bottom:10px}
+.qnum{color:var(--muted); font-weight:600; margin-right:4px}
+.req{color:var(--danger); margin-left:3px}
+.help{font-size:13px; color:var(--muted); margin:-6px 0 10px}
+
+/* ---------- inputs ---------- */
+.ti{
+  width:100%; font:inherit; font-size:16px; color:var(--ink);
+  padding:12px 14px; border:1.5px solid var(--line); border-radius:12px;
+  background:#f8fafc; outline:none; transition:border-color .15s, box-shadow .15s, background .15s;
+  -webkit-appearance:none; appearance:none;
+}
+.ti::placeholder{color:#94a3b8}
+.ti:focus{border-color:var(--accent); background:#fff; box-shadow:0 0 0 4px rgba(37,99,235,.12)}
+textarea.ti{resize:vertical; min-height:84px; line-height:1.5}
+input[type=number].ti{-moz-appearance:textfield}
+input[type=number].ti::-webkit-outer-spin-button,
+input[type=number].ti::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
+/* ---------- options ---------- */
+.opts{display:flex; flex-direction:column; gap:8px}
+.opt{
+  position:relative; display:flex; align-items:center; gap:12px;
+  padding:12px 14px; border:1.5px solid var(--line); border-radius:12px;
+  background:#fff; cursor:pointer; user-select:none;
+  transition:border-color .15s, background .15s;
+}
+.opt:active{transform:scale(.995)}
+.opt input{position:absolute; opacity:0; width:0; height:0; pointer-events:none}
+.mark{
+  flex:0 0 auto; width:22px; height:22px; border:2px solid #cbd5e1; border-radius:50%;
+  background:#fff; position:relative; transition:.15s;
+}
+.opt input[type=checkbox] ~ .mark{border-radius:7px}
+.ol{font-size:15px; line-height:1.3}
+.opt:has(input:checked){border-color:var(--accent); background:var(--soft)}
+.opt:has(input:checked) .mark{border-color:var(--accent); background:var(--accent)}
+.opt input[type=radio]:checked ~ .mark::after{
+  content:""; position:absolute; inset:3.5px; background:#fff; border-radius:50%;
+}
+.opt input[type=checkbox]:checked ~ .mark::after{
+  content:""; position:absolute; left:6px; top:2px; width:6px; height:11px;
+  border:solid #fff; border-width:0 2.5px 2.5px 0; transform:rotate(45deg);
+}
+.other-ti{margin-top:2px}
+.other-ti[hidden]{display:none}
+
+/* ---------- footer ---------- */
+.footer{
+  position:fixed; left:0; right:0; bottom:0; z-index:60;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+  background:linear-gradient(to top,#f1f5f9 55%,rgba(241,245,249,0));
+}
+.footer-inner{max-width:688px; margin:0 auto}
+.btn{
+  display:block; width:100%; font:inherit; font-size:16px; font-weight:650;
+  padding:15px 20px; border:0; border-radius:14px; cursor:pointer;
+  background:var(--accent); color:#fff;
+  box-shadow:0 10px 22px -10px rgba(37,99,235,.85);
+  transition:transform .1s, background .15s;
+}
+.btn:active{transform:translateY(1px); background:var(--accent-d)}
+.btn-link{
+  display:block; width:100%; margin-top:8px; padding:8px;
+  background:none; border:0; color:var(--muted); font:inherit; font-size:13px;
+  cursor:pointer; text-decoration:underline; text-underline-offset:3px;
+}
+
+/* ---------- modal ---------- */
+.modal{position:fixed; inset:0; z-index:100; background:rgba(15,23,42,.5);
+  display:flex; align-items:flex-end; justify-content:center}
+.modal[hidden]{display:none}
+.modal-box{
+  width:100%; max-width:720px; max-height:86vh; overflow:auto;
+  background:#fff; border-radius:20px 20px 0 0;
+  padding:20px 16px calc(20px + env(safe-area-inset-bottom));
+  animation:up .22s ease;
+}
+@keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+.modal-box h3{margin:0 0 6px; font-size:18px}
+.modal-box p{margin:0 0 12px; font-size:14px; color:var(--muted)}
+#json-out{
+  width:100%; height:220px; font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+  padding:12px; border:1.5px solid var(--line); border-radius:12px;
+  background:#f8fafc; resize:vertical; color:#0f172a;
+}
+.modal-actions{display:flex; gap:10px; margin-top:12px}
+.modal-actions .btn{flex:1; padding:13px}
+.btn-ghost{
+  background:#fff; color:var(--ink); border:1.5px solid var(--line);
+  box-shadow:none; font-weight:600;
+}
+.btn-ghost:active{background:#f1f5f9; transform:translateY(1px)}
+.toast{
+  position:fixed; left:50%; bottom:calc(120px + env(safe-area-inset-bottom));
+  transform:translateX(-50%) translateY(20px);
+  background:#0f172a; color:#fff; font-size:14px; padding:10px 16px;
+  border-radius:99px; opacity:0; pointer-events:none; transition:.25s; z-index:120;
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>Анкета · зонирование и аналитика ДС</h1>
+  <div class="bar"><div class="bar-fill" id="bar"></div></div>
+  <div class="count" id="count">0 / 0</div>
+</header>
+
+<main class="wrap" id="quiz"></main>
+
+<div class="footer">
+  <div class="footer-inner">
+    <button class="btn" id="btn-submit">Скачать JSON</button>
+    <button class="btn-link" id="btn-reset">Очистить ответы</button>
+  </div>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box">
+    <h3>Готово ✅</h3>
+    <p>Файл JSON скачан. Если браузер заблокировал загрузку — скопируйте данные вручную.</p>
+    <textarea id="json-out" readonly></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-copy">Копировать</button>
+      <button class="btn btn-ghost" id="btn-close">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   1. ОПИСАНИЕ АНКЕТЫ
+   ========================================================= */
+const QUESTIONS = [
+  {type:'section', id:'s1', title:'1. Общая информация о дарксторе'},
+
+  {id:'city', type:'text', label:'Город и адрес / ID даркстора', required:true,
+   placeholder:'Москва, ул. Ленина, 1'},
+
+  {id:'orders_day', type:'number', label:'Средний объём заказов в день (за последний месяц)',
+   required:true, placeholder:'Например: 1200'},
+
+  {id:'couriers_weekday', type:'number', label:'Курьеров в среднем на линии в будни',
+   placeholder:'Например: 25'},
+
+  {id:'couriers_weekend', type:'number', label:'Курьеров в среднем на линии в выходные / пик',
+   placeholder:'Например: 40'},
+
+  {id:'delivery_modes', type:'multi', label:'На чём развозят заказы', required:true,
+   options:[
+     {v:'scooter', l:'Самокаты (электро / кик)'},
+     {v:'car',     l:'Автомобили'},
+     {v:'foot',    l:'Пеший'},
+     {v:'bike',    l:'Вело'},
+     {v:'taxi',    l:'Такси / подрядчики'},
+     {v:'cargo',   l:'Крупногабарит / грузовой'}
+   ],
+   allowOther:true},
+
+  {id:'zones_count', type:'number', label:'Сколько зон обслуживания выделено сейчас',
+   placeholder:'Например: 6'},
+
+  /* ---------------- */
+  {type:'section', id:'s2', title:'2. Очерчивание зон'},
+
+  {id:'zoning_who', type:'single', label:'Кто отвечает за очерчивание зон', required:true,
+   options:[{v:'manager',l:'Управляющий / директор ДС'},
+            {v:'regional',l:'Региональный менеджер'},
+            {v:'analyst',l:'Аналитик'},
+            {v:'dispatcher',l:'Куратор / диспетчер'},
+            {v:'nobody',l:'Никто конкретно — делаем «как получится»'}],
+   allowOther:true},
+
+  {id:'zoning_freq', type:'single', label:'Как часто пересматриваются зоны', required:true,
+   options:[{v:'daily',l:'Ежедневно'},{v:'weekly',l:'Раз в неделю'},
+            {v:'monthly',l:'Раз в месяц'},{v:'adhoc',l:'По необходимости / после проблем'},
+            {v:'never',l:'Практически никогда'}]},
+
+  {id:'zoning_tools', type:'multi', label:'Какими инструментами пользуетесь при очерчивании', required:true,
+   options:[{v:'map_manual',l:'Вручную на карте в админке'},
+            {v:'excel',l:'Excel / Google Sheets'},
+            {v:'gis',l:'ГИС / специализированный сервис'},
+            {v:'paper',l:'Бумага, координаты, «на глаз»'},
+            {v:'none',l:'Никаких инструментов нет'}],
+   allowOther:true},
+
+  {id:'zoning_steps', type:'textarea', required:true,
+   label:'Опишите по шагам, как сейчас происходит очерчивание зоны',
+   placeholder:'1) Открываю… 2) Смотрю… 3) Рисую…'},
+
+  {id:'zoning_pains', type:'multi', label:'Главные сложности при очерчивании зон',
+   options:[{v:'time',l:'Долго, отнимает много времени'},
+            {v:'demand',l:'Сложно учесть спрос и плотность заказов'},
+            {v:'overlap',l:'Зоны пересекаются / конфликтуют'},
+            {v:'nodata',l:'Не хватает данных'},
+            {v:'subjective',l:'У разных сотрудников получается по-разному'},
+            {v:'couriers',l:'Непонятно, сколько курьеров нужно на зону'}],
+   allowOther:true},
+
+  {id:'zoning_errors', type:'single', label:'Бывает, что зона очерчена неверно',
+   options:[{v:'often',l:'Да, часто'},{v:'sometimes',l:'Иногда'},
+            {v:'rare',l:'Редко'},{v:'no',l:'Нет'}]},
+
+  /* → ветвление: уточняющий вопрос */
+  {id:'zoning_errors_example', type:'textarea',
+   showIf:{id:'zoning_errors', in:['often','sometimes']},
+   label:'Пример: к чему привела неверно очерченная зона',
+   placeholder:'Например: курьер ехал 40 минут вместо 15, заказы отменялись…'},
+
+  /* ---------------- */
+  {type:'section', id:'s3', title:'3. Курьеры и нагрузка'},
+
+  {id:'couriers_formula', type:'textarea',
+   label:'Как определяете нужное количество курьеров на зону / ДС',
+   placeholder:'Формула, логика или «на глаз» — как есть на самом деле'},
+
+  {id:'norm_50', type:'single', required:true, label:'Используете норматив «50 заказов на курьера»',
+   options:[{v:'yes',l:'Да, строго придерживаемся'},
+            {v:'yes_over',l:'Да, но фактически бывает 60–70'},
+            {v:'custom',l:'Нет, у нас своя логика'},
+            {v:'no_standard',l:'Нормативов нет'}]},
+
+  /* → ветвление */
+  {id:'actual_load', type:'number', showIf:{id:'norm_50', in:['yes','yes_over','custom']},
+   label:'Фактически: сколько заказов реально вывозит один курьер',
+   placeholder:'Например: 65'},
+
+  {id:'load_gap_reason', type:'multi', showIf:{id:'norm_50', in:['yes','yes_over','custom']},
+   label:'Почему факт расходится с нормативом',
+   options:[{v:'zones',l:'Неверно очерчены зоны'},
+            {v:'shortage',l:'Не хватает курьеров'},
+            {v:'demand',l:'Скачки спроса'},
+            {v:'distribution',l:'Неравномерное распределение заказов'},
+            {v:'courier_choice',l:'Курьеры сами выбирают заказы'},
+            {v:'peak',l:'Пиковые часы не учтены'}],
+   allowOther:true},
+
+  {id:'pooling', type:'single', label:'Есть ли автопулинг / автоматическое распределение курьеров',
+   options:[{v:'auto',l:'Да, автоматический'},{v:'manual',l:'Да, но вручную'},
+            {v:'no',l:'Нет'},{v:'unknown',l:'Не знаю, как это устроено'}]},
+
+  /* → ветвление */
+  {id:'pooling_how', type:'textarea', showIf:{id:'pooling', in:['auto','manual']},
+   label:'Опишите, как работает пулинг',
+   placeholder:'Как распределяются заказы между курьерами, кто управляет…'},
+
+  {id:'shortage_action', type:'multi', label:'Что делаете, если курьеров не хватает',
+   options:[{v:'taxi',l:'Подключаем такси / подрядчиков'},
+            {v:'bonus',l:'Заваливаем деньгами / бонусами'},
+            {v:'overload',l:'Грузим имеющихся курьеров больше'},
+            {v:'zones',l:'Меняем зоны'},
+            {v:'close',l:'Закрываем часть зон / снижаем радиус'},
+            {v:'nothing',l:'Ничего, как-то вывозим'}],
+   allowOther:true},
+
+  {id:'curator_tools', type:'multi', label:'Какие инструменты есть у куратора для управления курьерами',
+   options:[{v:'crm',l:'CRM / админка'},{v:'excel',l:'Excel'},
+            {v:'chat',l:'Чаты / звонки вручную'},{v:'map',l:'Карта с курьерами'},
+            {v:'nothing',l:'Только телефон и голова'}],
+   allowOther:true},
+
+  {id:'zone_ineff', type:'single',
+   label:'Бывает, что курьеров достаточно, но они не могут разъехаться из-за зон',
+   options:[{v:'often',l:'Да, часто'},{v:'sometimes',l:'Иногда'},
+            {v:'rare',l:'Редко'},{v:'no',l:'Нет'}]},
+
+  /* → ветвление */
+  {id:'zone_ineff_example', type:'textarea', showIf:{id:'zone_ineff', in:['often','sometimes']},
+   label:'Пример такой ситуации', placeholder:'Опишите, что произошло'},
+
+  /* ---------------- */
+  {type:'section', id:'s4', title:'4. Аналитика и данные'},
+
+  {id:'metrics', type:'multi', label:'Какие показатели отслеживаете ежедневно',
+   options:[{v:'orders_per_courier',l:'Заказов на курьера'},
+            {v:'delivery_time',l:'Среднее время доставки'},
+            {v:'utilization',l:'Утилизация курьеров'},
+            {v:'late',l:'Опоздания'},{v:'cancel',l:'Отмены'},
+            {v:'cost',l:'Стоимость доставки'}],
+   allowOther:true},
+
+  {id:'zone_reports', type:'single', label:'Есть ли отчёты в разрезе зон',
+   options:[{v:'yes',l:'Да, регулярные'},
+            {v:'partial',l:'Частично / от случая к случаю'},
+            {v:'no',l:'Нет'}]},
+
+  {id:'data_available', type:'multi', label:'Какие данные есть в электронном виде',
+   options:[{v:'order_geo',l:'История заказов с координатами'},
+            {v:'courier_tracks',l:'Треки курьеров'},
+            {v:'heatmap',l:'Тепловые карты спроса'},
+            {v:'load',l:'Данные по нагрузке и сменам'},
+            {v:'boundaries',l:'Текущие границы зон в каком-то виде'},
+            {v:'none',l:'Почти ничего'}],
+   allowOther:true},
+
+  {id:'data_formats', type:'multi', label:'В каком формате хранятся данные',
+   options:[{v:'csv',l:'CSV'},{v:'excel',l:'Excel'},
+            {v:'api',l:'API / выгрузка из системы'},
+            {v:'db',l:'База данных / SQL'},
+            {v:'paper',l:'Бумага / скриншоты'}],
+   allowOther:true},
+
+  {id:'good_bad_diff', type:'textarea',
+   label:'Чем «хорошо едущие» ДС отличаются от «плохо едущих»',
+   placeholder:'Ваши наблюдения: зоны, люди, процессы…'},
+
+  /* ---------------- */
+  {type:'section', id:'s5', title:'5. Ожидания от ИИ-решения'},
+
+  {id:'ai_tasks', type:'multi', required:true, label:'Что автоматизировать в первую очередь',
+   options:[{v:'zoning',l:'Очерчивание зон'},
+            {v:'courier_count',l:'Расчёт количества курьеров на зону'},
+            {v:'pooling',l:'Автопулинг / распределение'},
+            {v:'diagnostics',l:'Диагностика проблемных зон'},
+            {v:'forecast',l:'Прогноз спроса'}],
+   allowOther:true},
+
+  {id:'success_kpi', type:'multi', label:'Что будет главным признаком успеха',
+   options:[{v:'cost',l:'Снижение затрат'},
+            {v:'speed',l:'Ускорение доставки'},
+            {v:'curator_load',l:'Разгрузка кураторов'},
+            {v:'courier_sat',l:'Довольные курьеры'},
+            {v:'idle',l:'Меньше простоя / пустых прогонов'},
+            {v:'accuracy',l:'Точность расчётов'}],
+   allowOther:true},
+
+  {id:'ready_data', type:'single',
+   label:'Готовы предоставить исторические данные для обучения модели',
+   options:[{v:'yes',l:'Да, готовы'},
+            {v:'partial',l:'Частично, нужно обсудить'},
+            {v:'no',l:'Пока нет'}]},
+
+  /* → ветвление */
+  {id:'data_what', type:'textarea', showIf:{id:'ready_data', in:['yes','partial']},
+   label:'Какие данные сможете дать и в каком виде',
+   placeholder:'Например: выгрузка заказов за 6 месяцев в CSV…'},
+
+  {id:'risks', type:'textarea',
+   label:'Какие риски и ограничения видите при внедрении ИИ',
+   placeholder:'Сопротивление команды, качество данных, интеграция…'},
+
+  /* ---------------- */
+  {type:'section', id:'s6', title:'6. Дополнительно'},
+
+  {id:'comments', type:'textarea',
+   label:'Что ещё важно знать о процессах вашего ДС',
+   placeholder:'Свободный ответ'}
+];
+
+/* =========================================================
+   2. СОСТОЯНИЕ И УТИЛИТЫ
+   ========================================================= */
+const LS_KEY = 'ds_anketa_v2';
+const state = {};
+const byId = {};
+QUESTIONS.forEach(q => { if (q.type !== 'section') byId[q.id] = q; });
+
+const quizEl  = document.getElementById('quiz');
+const barEl   = document.getElementById('bar');
+const countEl = document.getElementById('count');
+const modalEl = document.getElementById('modal');
+const jsonOut = document.getElementById('json-out');
+const toastEl = document.getElementById('toast');
+
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const labelOf = (q, v) => {
+  const o = (q.options || []).find(x => x.v === v);
+  return o ? o.l : v;
+};
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove('show'), 1900);
+}
+
+/* =========================================================
+   3. РЕНДЕР
+   ========================================================= */
+function renderInput(q){
+  const id = q.id;
+
+  if (q.type === 'text' || q.type === 'number'){
+    const t = q.type === 'number' ? 'number' : 'text';
+    const extra = q.type === 'number' ? 'inputmode="numeric" step="any"' : '';
+    return `<input class="ti" type="${t}" ${extra} data-qid="${id}"
+              placeholder="${esc(q.placeholder || '')}" autocomplete="off">`;
+  }
+  if (q.type === 'textarea'){
+    return `<textarea class="ti" rows="3" data-qid="${id}"
+              placeholder="${esc(q.placeholder || '')}"></textarea>`;
+  }
+
+  const multi = q.type === 'multi';
+  const itype = multi ? 'checkbox' : 'radio';
+
+  let html = '<div class="opts">';
+  (q.options || []).forEach(o => {
+    html += `<label class="opt">
+      <input type="${itype}" name="${id}" value="${esc(o.v)}">
+      <span class="mark"></span>
+      <span class="ol">${esc(o.l)}</span>
+    </label>`;
+  });
+
+  if (q.allowOther){
+    html += `<label class="opt opt-other">
+      <input type="${itype}" name="${id}" value="__other__">
+      <span class="mark"></span>
+      <span class="ol">Другое</span>
+    </label>
+    <input class="ti other-ti" type="text" data-other="${id}"
+           placeholder="Уточните…" hidden>`;
+  }
+
+  html += '</div>';
+  return html;
+}
+
+function render(){
+  let html = '';
+  let n = 0;
+  QUESTIONS.forEach(q => {
+    if (q.type === 'section'){
+      html += `<div class="section" id="sec-${q.id}">${esc(q.title)}</div>`;
+      return;
+    }
+    n++;
+    html += `<div class="card q" id="q-${q.id}" data-qid="${q.id}">
+      <label class="qlabel">
+        <span class="qnum">${n}.</span>${esc(q.label)}${q.required ? '<span class="req">*</span>' : ''}
+      </label>
+      ${q.help ? `<div class="help">${esc(q.help)}</div>` : ''}
+      ${renderInput(q)}
+    </div>`;
+  });
+  quizEl.innerHTML = html;
+}
+
+/* =========================================================
+   4. ЛОГИКА ВИДИМОСТИ / ЗНАЧЕНИЙ
+   ========================================================= */
+function isVisible(q){
+  if (!q.showIf) return true;
+  const src = byId[q.showIf.id];
+  if (!src || !isVisible(src)) return false;
+
+  const v = state[q.showIf.id];
+  const c = q.showIf;
+
+  if (c.in) return Array.isArray(v) ? v.some(x => c.in.includes(x)) : c.in.includes(v);
+  if (c.equals !== undefined) return v === c.equals;
+  if (c.notEmpty) return Array.isArray(v) ? v.length > 0 : !!v;
+  return true;
+}
+
+function isAnswered(q){
+  const v = state[q.id];
+
+  if (q.type === 'multi'){
+    if (!Array.isArray(v) || v.length === 0) return false;
+    if (v.includes('__other__')){
+      const o = state[q.id + '__other'];
+      if (!o || !o.trim()) return false;
+    }
+    return true;
+  }
+  if (q.type === 'single'){
+    if (!v) return false;
+    if (v === '__other__'){
+      const o = state[q.id + '__other'];
+      return !!(o && o.trim());
+    }
+    return true;
+  }
+  if (q.type === 'number'){
+    return v !== undefined && v !== '' && !isNaN(Number(v));
+  }
+  return !!(v && String(v).trim());
+}
+
+/* =========================================================
+   5. ОБРАБОТЧИКИ
+   ========================================================= */
+quizEl.addEventListener('change', e => {
+  const t = e.target;
+  const id = t.name;
+  if (!id || !byId[id]) return;
+  const q = byId[id];
+
+  if (q.type === 'single'){
+    state[id] = t.value;
+  } else if (q.type === 'multi'){
+    const arr = Array.isArray(state[id]) ? state[id].slice() : [];
+    if (t.checked){
+      if (!arr.includes(t.value)) arr.push(t.value);
+    } else {
+      const i = arr.indexOf(t.value);
+      if (i > -1) arr.splice(i, 1);
+    }
+    state[id] = arr;
+  }
+  refresh();
+});
+
+quizEl.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.qid){
+    state[t.dataset.qid] = t.value;
+    refresh();
+  } else if (t.dataset.other){
+    state[t.dataset.other + '__other'] = t.value;
+    refresh();
+  }
+});
+
+/* =========================================================
+   6. ОБНОВЛЕНИЕ UI
+   ========================================================= */
+function syncOther(){
+  QUESTIONS.forEach(q => {
+    if (!q.allowOther) return;
+    const el = quizEl.querySelector(`[data-other="${q.id}"]`);
+    if (!el) return;
+
+    const v = state[q.id];
+    const show = q.type === 'multi'
+      ? (Array.isArray(v) && v.includes('__other__'))
+      : v === '__other__';
+
+    el.hidden = !show;
+    if (!show){
+      el.value = '';
+      delete state[q.id + '__other'];
+    }
+  });
+}
+
+function refresh(){
+  // видимость
+  QUESTIONS.forEach(q => {
+    if (q.type === 'section') return;
+    const el = document.getElementById('q-' + q.id);
+    if (el) el.classList.toggle('hidden', !isVisible(q));
+  });
+
+  syncOther();
+
+  // прогресс
+  let total = 0, filled = 0;
+  QUESTIONS.forEach(q => {
+    if (q.type === 'section') return;
+    if (!isVisible(q)) return;
+    total++;
+    if (isAnswered(q)) filled++;
+  });
+  const pct = total ? Math.round(filled / total * 100) : 0;
+  barEl.style.width = pct + '%';
+  countEl.textContent = `${filled} / ${total}`;
+
+  saveLocal();
+}
+
+/* =========================================================
+   7. LOCALSTORAGE
+   ========================================================= */
+function saveLocal(){
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e){}
+}
+function loadLocal(){
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    Object.assign(state, s);
+  } catch(e){}
+}
+function restoreUI(){
+  Object.keys(state).forEach(id => {
+    if (id.endsWith('__other')){
+      const base = id.slice(0, -'__other'.length);
+      const el = quizEl.querySelector(`[data-other="${base}"]`);
+      if (el) el.value = state[id];
+      return;
+    }
+    const q = byId[id];
+    if (!q) return;
+
+    if (q.type === 'single' || q.type === 'multi'){
+      quizEl.querySelectorAll(`input[name="${CSS.escape(id)}"]`).forEach(inp => {
+        inp.checked = q.type === 'multi'
+          ? (Array.isArray(state[id]) && state[id].includes(inp.value))
+          : state[id] === inp.value;
+      });
+    } else {
+      const el = quizEl.querySelector(`[data-qid="${CSS.escape(id)}"]`);
+      if (el) el.value = state[id];
+    }
+  });
+}
+
+/* =========================================================
+   8. СБОРКА JSON
+   ========================================================= */
+function buildResult(){
+  const out = {
+    meta: {
+      form: 'Анкета: зонирование и аналитика даркстора',
+      version: '2.0',
+      filled_at: new Date().toISOString(),
+      timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ''),
+      locale: navigator.language || '',
+      user_agent: navigator.userAgent
+    },
+    answers: {}
+  };
+
+  QUESTIONS.forEach(q => {
+    if (q.type === 'section') return;
+    if (!isVisible(q)) return;
+    if (!isAnswered(q)) return;
+
+    const v = state[q.id];
+    const other = (state[q.id + '__other'] || '').trim();
+    const entry = { question: q.label };
+
+    if (q.type === 'multi'){
+      entry.value = (v || []).filter(x => x !== '__other__').map(x => labelOf(q, x));
+      if ((v || []).includes('__other__') && other) entry.other = other;
+    } else if (q.type === 'single'){
+      if (v === '__other__'){
+        entry.value = other || 'Другое';
+        entry.selected_option = 'Другое';
+      } else {
+        entry.value = labelOf(q, v);
+      }
+    } else if (q.type === 'number'){
+      entry.value = Number(v);
+    } else {
+      entry.value = String(v).trim();
+    }
+
+    out.answers[q.id] = entry;
+  });
+
+  return out;
+}
+
+/* =========================================================
+   9. ВАЛИДАЦИЯ + СКАЧИВАНИЕ
+   ========================================================= */
+function validate(){
+  const missing = [];
+  QUESTIONS.forEach(q => {
+    if (q.type === 'section' || !q.required) return;
+    if (!isVisible(q)) return;
+    if (!isAnswered(q)) missing.push(q.id);
+  });
+  return missing;
+}
+
+function makeFilename(result){
+  const city = result.answers.city ? String(result.answers.city.value) : 'ds';
+  const slug = city.toLowerCase()
+    .replace(/[^a-zа-яё0-9]+/gi, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'ds';
+  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  return `anketa_zoning_${slug}_${ts}.json`;
+}
+
+function downloadJSON(result){
+  const text = JSON.stringify(result, null, 2);
+  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = makeFilename(result);
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return text;
+}
+
+document.getElementById('btn-submit').addEventListener('click', () => {
+  document.querySelectorAll('.card.invalid').forEach(c => c.classList.remove('invalid'));
+
+  const missing = validate();
+  if (missing.length){
+    missing.forEach(id => {
+      const el = document.getElementById('q-' + id);
+      if (el) el.classList.add('invalid');
+    });
+    const first = document.getElementById('q-' + missing[0]);
+    if (first) first.scrollIntoView({ behavior:'smooth', block:'center' });
+    toast(`Заполните обязательных полей: ${missing.length}`);
+    return;
+  }
+
+  const result = buildResult();
+  const text = downloadJSON(result);
+
+  jsonOut.value = text;
+  modalEl.hidden = false;
+});
+
+document.getElementById('btn-close').addEventListener('click', () => {
+  modalEl.hidden = true;
+});
+
+document.getElementById('btn-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(jsonOut.value);
+    toast('JSON скопирован');
+  } catch(e){
+    jsonOut.select();
+    document.execCommand('copy');
+    toast('JSON скопирован');
+  }
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!confirm('Удалить все ответы и начать заново?')) return;
+  Object.keys(state).forEach(k => delete state[k]);
+  try { localStorage.removeItem(LS_KEY); } catch(e){}
+  quizEl.querySelectorAll('input').forEach(i => {
+    if (i.type !== 'text' && i.type !== 'number') i.checked = false;
+  });
+  quizEl.querySelectorAll('.ti').forEach(i => { i.value = ''; });
+  quizEl.querySelectorAll('.card.invalid').forEach(c => c.classList.remove('invalid'));
+  refresh();
+  window.scrollTo({ top: 0, behavior:'smooth' });
+  toast('Ответы очищены');
+});
+
+/* =========================================================
+   10. СТАРТ
+   ========================================================= */
+render();
+loadLocal();
+restoreUI();
+refresh();
+</script>
+</body>
+</html>
